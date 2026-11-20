@@ -52,6 +52,7 @@ alertmanager:
           accessModes: [ReadWriteOnce]
           resources: { requests: { storage: 2Gi } }
 grafana:
+  defaultDashboardsEnabled: false
   grafana.ini:
     server:
       root_url: https://grafana-wade.cosmoscode.site

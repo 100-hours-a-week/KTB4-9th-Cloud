@@ -44,11 +44,7 @@ kubectl create secret generic argocd-image-updater-secret -n argocd \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 inst argocd-image-updater oci://ghcr.io/argoproj/argo-helm/argocd-image-updater 1.4.2 argocd "$V/argocd-image-updater/values.yaml"
-for f in "$V"/monitoring/dashboards/*.json; do
-  n="dash-$(basename "$f" .json)"
-  kubectl create configmap "$n" -n monitoring --from-file="$f" --dry-run=client -o yaml | kubectl apply --server-side -f -
-  kubectl label configmap "$n" -n monitoring grafana_dashboard=1 --overwrite
-done
+"$BASE/scripts/sync-grafana-dashboards.sh"
 kubectl apply -f "$V/monitoring/rules"
 
 G="$BASE/gitops"
