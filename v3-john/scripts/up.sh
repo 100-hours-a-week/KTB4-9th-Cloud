@@ -14,6 +14,8 @@ helm repo add kedacore https://kedacore.github.io/charts --force-update >/dev/nu
 helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
 helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev/null
+helm repo add chaos-mesh https://charts.chaos-mesh.org --force-update >/dev/null
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts --force-update >/dev/null
 helm repo add secrets-store-csi-driver https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts --force-update >/dev/null
 helm repo add aws-secrets-manager https://aws.github.io/secrets-store-csi-driver-provider-aws --force-update >/dev/null
 
@@ -24,6 +26,7 @@ inst aws-load-balancer-controller eks/aws-load-balancer-controller 3.6.2 kube-sy
 inst secrets-provider-aws aws-secrets-manager/secrets-store-csi-driver-provider-aws 3.1.4 kube-system "$V/secrets-store-csi/values.yaml"
 inst cluster-autoscaler autoscaler/cluster-autoscaler 9.60.0 kube-system "$V/cluster-autoscaler/values.yaml"
 inst keda kedacore/keda 2.21.0 keda "$V/keda/values.yaml"
+inst chaos-mesh chaos-mesh/chaos-mesh 2.8.8 chaos-mesh "$V/chaos-mesh/values.yaml"
 inst envoy-gateway oci://docker.io/envoyproxy/gateway-helm 1.9.3 envoy-gateway-system "$V/envoy-gateway/values.yaml"
 
 kubectl create secret generic discord-webhook -n monitoring --from-literal="url=$(secret_json cosmos/monitoring/discord-webhook)" --dry-run=client -o yaml | kubectl apply -f -
@@ -32,6 +35,11 @@ kubectl create secret generic judge-redis-keda -n prod --from-literal="password=
 inst kube-prometheus-stack prometheus-community/kube-prometheus-stack 92.18.0 monitoring "$V/monitoring/kube-prometheus-stack.yaml"
 inst loki grafana/loki 7.5.0 monitoring "$V/monitoring/loki.yaml"
 inst alloy grafana/alloy 1.15.0 monitoring "$V/monitoring/alloy.yaml"
+TEMPO_BUCKET="$(tf output -raw tempo_bucket_name)"
+inst tempo grafana/tempo 1.24.4 monitoring "$V/monitoring/tempo.yaml" --set-string "tempo.storage.trace.s3.bucket=$TEMPO_BUCKET" --set-string "tempo.storage.trace.s3.region=$REGION" --set-string "tempo.storage.trace.s3.endpoint=s3.dualstack.$REGION.amazonaws.com"
+inst otel-collector open-telemetry/opentelemetry-collector 0.178.3 monitoring "$V/monitoring/otel-collector.yaml"
+# Argo Rollouts 값이 ServiceMonitor를 만들므로 kube-prometheus-stack(CRD) 뒤에 설치한다(2026-11-24 기동 실패). Argo CD 앞이어야 core Rollout이 동기화된다.
+inst argo-rollouts argo/argo-rollouts 2.43.12 argo-rollouts "$V/argo-rollouts/values.yaml"
 for f in "$V"/monitoring/dashboards/*.json; do
   n="dash-$(basename "$f" .json)"
   kubectl create configmap "$n" -n monitoring --from-file="$f" --dry-run=client -o yaml | kubectl apply --server-side -f -

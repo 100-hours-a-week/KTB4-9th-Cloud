@@ -1,5 +1,7 @@
 # chart: prometheus-community/kube-prometheus-stack 92.18.0
 # Grafana 관리자 계정은 Secret grafana-admin을 사용한다. Secret discord-webhook은 Secrets Manager cosmos/monitoring/discord-webhook 값이다.
+# 운영 기준 구성(2026-11-24): 탐지 경로(Prometheus, Alertmanager, kube-state-metrics)는 온디맨드 monitoring 노드에 둔다.
+# Grafana·Loki·Tempo는 볼륨이 ap-northeast-2a라 2c 노드에 못 올라가 스팟에 남긴다(2026-11-24 2차 클러스터 볼륨 존 기준).
 kubeEtcd: { enabled: false }
 kubeScheduler: { enabled: false }
 kubeControllerManager: { enabled: false }
@@ -26,6 +28,9 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
+    nodeSelector: { workload-class: monitoring }
+    tolerations:
+      - { key: workload, operator: Equal, value: monitoring, effect: NoSchedule }
     resources:
       requests: { cpu: 500m, memory: 2Gi }
       limits: { cpu: "2", memory: 4Gi }
@@ -88,6 +93,9 @@ alertmanager:
               {{ end }}
   alertmanagerSpec:
     secrets: [discord-webhook]
+    nodeSelector: { workload-class: monitoring }
+    tolerations:
+      - { key: workload, operator: Equal, value: monitoring, effect: NoSchedule }
     resources:
       requests: { cpu: 50m, memory: 128Mi }
       limits: { cpu: 200m, memory: 256Mi }
@@ -121,11 +129,45 @@ grafana:
       type: loki
       access: proxy
       url: http://loki.monitoring.svc.cluster.local:3100
+      jsonData:
+        derivedFields:
+          - name: TraceID
+            matcherRegex: '(?:trace_id|traceId)[=:\" ]+([0-9a-f]{32})'
+            datasourceUid: tempo-john
+            url: '$${__value.raw}'
+            urlDisplayLabel: View trace
+    # S3a 단계 2: RDS 지표. Grafana 서비스 계정의 Pod Identity(읽기 전용)로 인증한다.
+    - name: CloudWatch
+      uid: cloudwatch
+      type: cloudwatch
+      access: proxy
+      jsonData:
+        authType: default
+        defaultRegion: ap-northeast-2
+    # 분산 트레이싱(S1 단계 2). 서비스 호출 지도는 Tempo metrics-generator가 Prometheus에 쓴 지표로 그린다.
+    - name: Tempo John
+      uid: tempo-john
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc.cluster.local:3200
+      jsonData:
+        httpMethod: GET
+        nodeGraph: { enabled: true }
+        serviceMap: { datasourceUid: prometheus-v2 }
+        tracesToLogsV2:
+          datasourceUid: loki-v2
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          filterByTraceID: true
+          filterBySpanID: false
 prometheusOperator:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { cpu: 300m, memory: 256Mi }
 kube-state-metrics:
+  nodeSelector: { workload-class: monitoring }
+  tolerations:
+    - { key: workload, operator: Equal, value: monitoring, effect: NoSchedule }
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { cpu: 200m, memory: 256Mi }
@@ -311,3 +353,74 @@ additionalPrometheusRulesMap:
             annotations:
               summary: "Image Updater가 {{ $labels.application }} 이미지 갱신에 실패"
               description: "argocd-image-updater 로그에서 ECR 인증, Git 쓰기 오류를 확인한다."
+  # 2차 실험용 규칙. 타임아웃·연결 실패를 한 번만 세고 연결 실패 요청을 분모에 넣는 SLI와 DB 연결 알림이다.
+  cosmos-round2:
+    groups:
+      - name: cosmos-round2.slo
+        interval: 30s
+        rules:
+          # 2026-11-24 시험 경로 실측: Envoy는 요청 제한 시간 초과 504와 연결 실패 503을 이미 upstream_rq_xx 5xx에 올린다.
+          # 그래서 오류는 1차 규칙(5xx + 정상 엔드포인트 없음) 그대로 세고, rq_timeout·cx_connect_fail을 더하지 않는다(두 번 세게 된다).
+          # 대신 연결 실패 요청은 upstream_rq_total에 빠지므로 분모는 응답 코드별 합(upstream_rq_xx 전체)으로 잡는다.
+          - record: cosmos:route_requests_all:rate5m
+            expr: |
+              sum by (route, journey) (label_replace(label_replace(
+                sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{envoy_cluster_name=~"httproute/prod/journey-.+"}[5m]) or label_replace(rate(envoy_cluster_upstream_cx_none_healthy{envoy_cluster_name=~"httproute/prod/journey-.+"}[5m]), "src", "none_healthy", "", "")),
+              "route", "$1", "envoy_cluster_name", "httproute/prod/([^/]+)/rule/.*"),
+              "journey", "$1", "envoy_cluster_name", "httproute/prod/journey-([a-z]+).*"))
+          - record: cosmos:route_errors_all:rate5m
+            expr: sum by (route, journey) (cosmos:route_errors:rate5m)
+          - record: cosmos:journey_error_ratio_all:rate5m
+            expr: sum by (journey) (cosmos:route_errors_all:rate5m) / sum by (journey) (cosmos:route_requests_all:rate5m)
+          - record: cosmos:db_connections:sum
+            expr: sum(hikaricp_connections{namespace="prod"})
+      - name: cosmos-round2.windows
+        interval: 1m
+        rules:
+          - record: cosmos:journey_error_ratio_all:rate1h
+            expr: sum by (journey) (avg_over_time(cosmos:route_errors_all:rate5m[1h])) / sum by (journey) (avg_over_time(cosmos:route_requests_all:rate5m[1h]))
+      - name: cosmos-round2.symptoms
+        rules:
+          # 탐지 시간을 재는 기준 알림이다. CoreErrorBudgetBurnFast와 같은 임계값에 오류 기준만 넓혔다.
+          - alert: CoreBurnFastAll
+            expr: |
+              cosmos:journey_error_ratio_all:rate1h{journey="core"} > 0.072
+              and cosmos:journey_error_ratio_all:rate5m{journey="core"} > 0.072
+            for: 2m
+            labels: { severity: critical, sev: SEV1, namespace: prod }
+            annotations:
+              summary: "핵심 기능 오류율이 에러 예산을 14.4배 넘는 속도로 소진 중 (타임아웃과 연결 실패 포함)"
+          # 어느 경로가 먼저 무너졌는지 보여 준다.
+          # 2차 장애 대응(2026-11-24): 제출(채점) 경로 장애. DB·큐 노드 교체 때 채점이 따라잡지 못하는 장애를 원인 쪽 이름으로 알린다.
+          # ServiceErrorHigh(모든 경로, 2분)보다 빨리(1분) 울리고 첫 확인 위치를 알려 준다. 런북 chaos/runbooks/stateful-node-loss.md
+          - alert: JudgePathDegraded
+            expr: |
+              cosmos:route_errors_all:rate5m{route="journey-core-submit"}
+              / on (route, journey) cosmos:route_requests_all:rate5m{route="journey-core-submit"} > 0.05
+            for: 1m
+            labels: { severity: warning, sev: SEV2, namespace: prod }
+            annotations:
+              summary: "제출(채점) 경로 실패율 {{ $value | humanizePercentage }}. 상태 저장 파드(judge-redis-queue, judge-postgres)와 채점 워커부터 확인"
+          - alert: ServiceErrorHigh
+            expr: |
+              cosmos:route_errors_all:rate5m
+              / on (route, journey) cosmos:route_requests_all:rate5m > 0.05
+            for: 2m
+            labels: { severity: warning, sev: SEV2, namespace: prod }
+            annotations:
+              summary: "{{ $labels.route }} 오류율 {{ $value | humanizePercentage }}, 타임아웃과 연결 실패 포함"
+      # S1' 단계 1의 개선이다. 일반 경로로 Discord에 보낸다(개선 전 실험 동안에는 blackhole 경로로 막아 두었다).
+      - name: cosmos-round2-s1p-step1
+        rules:
+          - alert: RdsConnectionBudgetHigh
+            # 303은 RDS max_connections 실측값이다(2026-11-24 SHOW VARIABLES). CI 검사 RDS_MAX_CONNECTIONS, core connectionGuard rdsMax와 같아야 한다.
+            expr: cosmos:db_connections:sum / 303 > 0.8
+            for: 1m
+            labels: { severity: warning, sev: SEV2, namespace: prod }
+            annotations:
+              summary: "앱 전체 DB 연결 {{ with query \"cosmos:db_connections:sum\" }}{{ . | first | value | humanize }}{{ end }}개, RDS 최대 연결의 {{ $value | humanizePercentage }}"
+          - alert: DbConnectionAcquireFailed
+            expr: sum by (pod) (increase(hikaricp_connections_timeout_total{namespace="prod"}[2m])) > 0
+            labels: { severity: warning, sev: SEV2, namespace: prod }
+            annotations:
+              summary: "{{ $labels.pod }}가 2분 동안 DB 연결을 얻지 못한 건 {{ $value | humanize }}건"
