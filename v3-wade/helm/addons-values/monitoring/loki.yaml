@@ -11,7 +11,12 @@ loki:
         object_store: filesystem
         schema: v13
         index: { prefix: index_, period: 24h }
-  limits_config: { retention_period: 336h }
+  limits_config:
+    retention_period: 336h
+    retention_stream:
+      - selector: '{job="integrations/kubernetes/eventhandler",type="Normal"}'
+        priority: 1
+        period: 168h
   compactor:
     retention_enabled: true
     delete_request_store: filesystem

@@ -35,6 +35,7 @@ inst tempo grafana/tempo 1.24.4 monitoring "$V/monitoring/tempo.yaml" --set-stri
 inst otel-collector open-telemetry/opentelemetry-collector 0.178.3 monitoring "$V/monitoring/otel-collector.yaml"
 inst loki grafana/loki 7.5.0 monitoring "$V/monitoring/loki.yaml"
 inst alloy grafana/alloy 1.15.0 monitoring "$V/monitoring/alloy.yaml"
+inst alloy-events grafana/alloy 1.15.0 monitoring "$V/monitoring/alloy-events.yaml"
 kubectl apply -f "$V/monitoring/network-policies.yaml"
 
 "$BASE/scripts/refresh-image-updater-git-credentials.sh" --ensure-parameter

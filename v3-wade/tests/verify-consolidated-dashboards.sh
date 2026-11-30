@@ -41,7 +41,9 @@ for uid in prometheus-v2 loki-v2 tempo-wade; do
 done
 
 for panel in \
-  'Total Nodes' 'Node CPU Utilization' 'Top Pod Memory' 'Monitoring Targets Up' \
+  'Total Nodes' 'Node to Pod Placement' 'Service Communication Flow (Traced)' \
+  'Node CPU Utilization' 'Top Pod Memory' 'Monitoring Targets Up' \
+  'Warning Events (1h)' 'Events by Reason' 'Events by Namespace' 'Recent Kubernetes Events' \
   'Total Request Rate' 'Service Error Rate' 'Gateway 5xx Ratio' 'Application Logs' \
   'Selected Service Pods' 'Recent Service Traces' 'Service Logs' \
   'LLM Request Rate' 'Grading Queue Ready' 'Worker Restarts' 'AI and Worker Logs'; do
@@ -57,12 +59,31 @@ for query_fragment in \
   'envoy_http_downstream_rq_5xx' \
   'rabbitmq_queue_messages_ready' \
   'cosmos_llm_requests_total' \
+  'kube_pod_info{namespace=~"$topology_namespace",node=~"$topology_node"}' \
+  'traces_service_graph_request_total' \
+  '"source"' \
+  '"target"' \
+  '"id"' \
+  'integrations/kubernetes/eventhandler' \
+  '| json' \
   '{namespace="prod", app=~"$app"}' \
   'resource.service.name =~ "$app"'; do
   if ! grep -Fq -- "$query_fragment" <<<"$queries"; then
     fail "required query fragment missing: $query_fragment"
   fi
 done
+
+if ! jq -e '
+  .[] | select(.uid == "wade-cluster-platform") |
+  ([.templating.list[].name] | index("topology_namespace") != null) and
+  ([.templating.list[].name] | index("topology_node") != null) and
+  ([.panels[] | select(.title == "Node to Pod Placement" and .type == "nodeGraph")] | length == 1) and
+  ([.panels[] | select(.title == "Service Communication Flow (Traced)" and .type == "nodeGraph")] | length == 1) and
+  ([.panels[] | select(.title == "Node to Pod Placement") | .targets[].refId] | index("nodes") != null) and
+  ([.panels[] | select(.title == "Node to Pod Placement") | .targets[].refId] | index("edges") != null)
+' <<<"$all_json" >/dev/null; then
+  fail "cluster dashboard must include filtered node/pod and traced service topology graphs"
+fi
 
 if ! jq -e '
   .[] | select(.uid == "wade-service-detail") |

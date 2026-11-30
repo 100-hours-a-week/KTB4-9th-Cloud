@@ -3,6 +3,9 @@
 source "$(dirname "$0")/common.sh"
 [ "${1:-}" = "--yes" ] || { echo "사용: down.sh --yes"; exit 1; }
 
+# 테스트 러너가 public subnet을 사용하므로 VPC보다 먼저 별도 상태를 정리한다.
+"$BASE/loadtest/down.sh" --yes
+
 initialize_cluster_terraform
 if aws eks update-kubeconfig --region "$REGION" --name "$CLUSTER" >/dev/null 2>&1; then
   tf apply -input=false -auto-approve -var enable_edge=false
