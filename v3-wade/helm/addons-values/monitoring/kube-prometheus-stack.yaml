@@ -52,6 +52,8 @@ alertmanager:
           accessModes: [ReadWriteOnce]
           resources: { requests: { storage: 2Gi } }
 grafana:
+  plugins:
+    - volkovlabs-echarts-panel
   defaultDashboardsEnabled: false
   grafana.ini:
     server:
