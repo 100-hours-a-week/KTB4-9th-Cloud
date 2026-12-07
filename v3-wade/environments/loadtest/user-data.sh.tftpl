@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euxo pipefail
+
+dnf install -y jq https://dl.k6.io/rpm/repo.rpm
+dnf install -y k6
+
+install -d -m 0755 /opt/cosmos-loadtest
+
+systemctl enable --now amazon-ssm-agent
+k6 version >/var/log/cosmos-k6-version.log
+touch /opt/cosmos-loadtest/ready

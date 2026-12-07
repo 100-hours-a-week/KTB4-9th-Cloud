@@ -1,0 +1,69 @@
+# chart: grafana/alloy 1.15.0
+# Kubernetes Event는 노드별 DaemonSet에서 수집하면 중복되므로 단일 Deployment로 분리한다.
+crds:
+  create: false
+controller:
+  type: deployment
+  replicas: 1
+serviceMonitor:
+  enabled: true
+  interval: 30s
+rbac:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: [events]
+      verbs: [get, list, watch]
+alloy:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { cpu: 100m, memory: 128Mi }
+  configMap:
+    content: |
+      loki.source.kubernetes_events "cluster_events" {
+        job_name   = "integrations/kubernetes/eventhandler"
+        log_format = "json"
+        forward_to = [loki.process.cluster_events.receiver]
+      }
+
+      loki.process "cluster_events" {
+        forward_to = [loki.write.default.receiver]
+
+        stage.json {
+          expressions = {
+            event_type = "type",
+            reason     = "reason",
+            kind       = "kind",
+          }
+        }
+
+        // Warning은 전부 보존하고 반복 소음이 큰 Normal lifecycle Event만 제외한다.
+        stage.drop {
+          source              = "event_type,reason"
+          separator           = "/"
+          expression          = "^Normal/(Pulling|Pulled|Created|Started)$"
+          drop_counter_reason = "noisy_normal_kubernetes_event"
+        }
+
+        stage.static_labels {
+          values = {
+            cluster = "cosmos-v3-wade",
+          }
+        }
+
+        // object name과 message는 JSON 본문에 유지해 label cardinality를 제한한다.
+        stage.labels {
+          values = {
+            type   = "event_type",
+            reason = "reason",
+            kind   = "kind",
+          }
+        }
+      }
+
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }
+

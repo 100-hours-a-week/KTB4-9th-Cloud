@@ -12,7 +12,8 @@ priorityClass: cosmos-platform-critical
 nodeSelector: { workload-class: stateful }
 tolerations: [{ key: workload, value: stateful, effect: NoSchedule }]
 stateful: { enabled: true, storage: 5Gi, mountPath: /var/lib/rabbitmq }
-command: ["sh", "-c", 'export RABBITMQ_DEFAULT_USER="$(cat /mnt/secrets/RABBITMQ_USER)" RABBITMQ_DEFAULT_PASS="$(cat /mnt/secrets/RABBITMQ_PASSWORD)" RABBITMQ_DEFAULT_VHOST="/"; exec docker-entrypoint.sh rabbitmq-server']
+# Opening port 15692 alone does not activate the Prometheus endpoint.
+command: ["sh", "-c", 'export RABBITMQ_DEFAULT_USER="$(cat /mnt/secrets/RABBITMQ_USER)" RABBITMQ_DEFAULT_PASS="$(cat /mnt/secrets/RABBITMQ_PASSWORD)" RABBITMQ_DEFAULT_VHOST="/"; rabbitmq-plugins enable --offline rabbitmq_prometheus && exec docker-entrypoint.sh rabbitmq-server']
 secrets:
   - secret: cosmos/wade/rabbitmq
     keys: { username: RABBITMQ_USER, password: RABBITMQ_PASSWORD }

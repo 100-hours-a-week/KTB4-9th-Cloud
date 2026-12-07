@@ -11,6 +11,9 @@ configs:
     server.insecure: true
 dex:
   enabled: false
+controller:
+  metrics:
+    enabled: true
 notifications:
   enabled: false
 server:
