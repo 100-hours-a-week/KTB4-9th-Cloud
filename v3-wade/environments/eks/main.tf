@@ -107,7 +107,7 @@ module "eks" {
 
   cluster_name            = local.name
   vpc_id                  = module.network.vpc_id
-  private_route_table_ids = { a = module.network.private_route_table_id, c = module.network.private_route_table_id }
+  private_route_table_ids = module.network.private_route_table_ids
   subnets = {
     a = { availability_zone = "ap-northeast-2a", cidr_block = "${local.cidr_prefix}.32.0/20" }
     c = { availability_zone = "ap-northeast-2c", cidr_block = "${local.cidr_prefix}.48.0/20" }

@@ -803,7 +803,7 @@
     {
       "id": 110,
       "title": "Pod Status Honeycomb",
-      "description": "네임스페이스·노드 필터 적용. 노드 순 정렬. Running + Ready=false는 NotReady. 미배치 Pending Pod는 Node=All에서 표시. 마우스를 올리면 상세 정보가 나옵니다.",
+      "description": "노드 박스는 패널 너비에 맞춰 한 열로 쌓입니다. 각 박스에는 노드 이름과 Pod 수를 표시합니다. Running Pod의 Ready 값이 0이면 NotReady, 누락되면 Unknown으로 표시합니다. 미배치 Pod는 Node=All에서 확인할 수 있습니다.",
       "type": "volkovlabs-echarts-panel",
       "datasource": {
         "type": "prometheus",
@@ -812,12 +812,12 @@
       "gridPos": {
         "x": 0,
         "y": 10,
-        "w": 24,
-        "h": 19
+        "w": 10,
+        "h": 16
       },
       "options": {
         "renderer": "canvas",
-        "getOption": "\nconst rows = (ref) => context.panel.data.series.filter(s => s.refId === ref).flatMap(s => {\n  const n = s.fields[0]?.values.length || 0;\n  return Array.from({length:n}, (_,i) => Object.fromEntries(s.fields.map(f => [f.name, f.values[i]])));\n});\nconst key = r => r.namespace + \"/\" + r.pod;\nconst index = ref => new Map(rows(ref).map(r => [key(r), r]));\nconst phase=index(\"phase\"), ready=index(\"ready\"), restarts=index(\"restarts\"), owner=index(\"owner\"), waiting=index(\"waiting\");\nconst colors={Running:\"#3274ed\",Pending:\"#ffab00\",Succeeded:\"#92999f\",Failed:\"#ef4444\",Unknown:\"#a855f7\",NotReady:\"#f97316\",CrashLoopBackOff:\"#dc2626\",ImagePullBackOff:\"#dc2626\",ErrImagePull:\"#dc2626\"};\nconst pods=rows(\"info\").map(r=>{\n const p=phase.get(key(r))?.phase || \"Unknown\";\n const state=waiting.get(key(r))?.reason || (p===\"Running\" && ready.get(key(r))?.Value!==1 ? \"NotReady\":p);\n return {...r,phase:p,state,ready:ready.get(key(r))?.Value,restarts:restarts.get(key(r))?.Value,owner:owner.get(key(r))};\n}).sort((a,b)=>(a.node||\"Unscheduled\").localeCompare(b.node||\"Unscheduled\") || a.namespace.localeCompare(b.namespace) || a.pod.localeCompare(b.pod));\nconst width=context.panel.chart.getWidth(), height=context.panel.chart.getHeight();\nconst cols=Math.max(1,Math.floor((width-40)/62));\nconst countRows=Math.ceil(pods.length/cols);\nconst size=Math.max(8,Math.min(54,(width-40)/(cols+0.5),(height-70)/Math.max(1,countRows)*1.1));\nconst groups=[...new Set(pods.map(p=>p.state))];\nreturn {\n animation:false,\n title: pods.length ? {text:\"Node 순 정렬 · 빈 node = Unscheduled\",left:12,textStyle:{fontSize:12,color:\"#9ca3af\"}} : {text:\"Pod 데이터 없음 — 필터 또는 수집 상태 확인\",left:\"center\",top:\"middle\",textStyle:{fontSize:14,color:\"#9ca3af\"}},\n legend:{top:25,data:groups,textStyle:{color:\"#9ca3af\"}},\n grid:{top:65,left:20,right:20,bottom:15},\n xAxis:{show:false,min:-1,max:cols},yAxis:{show:false,inverse:true,min:-0.7,max:Math.max(1,countRows)-0.3},\n tooltip:{trigger:\"item\",renderMode:\"richText\",confine:true,formatter:p=>{\n  const r=p.data.pod;\n  return [r.pod,\"Namespace: \"+r.namespace,\"Node: \"+(r.node||\"Unscheduled\"),\"Pod IP: \"+(r.pod_ip||\"—\"),\"Phase: \"+r.phase,\"상태: \"+r.state,\"Ready: \"+(r.ready===undefined?\"수집 없음\":r.ready===1?\"Yes\":\"No\"),\"재시작: \"+(r.restarts??\"수집 없음\"),\"Owner: \"+(r.owner ? r.owner.owner_kind+\"/\"+r.owner.owner_name:\"—\")].join(\"\\n\");\n }},\n series:groups.map(state=>({name:state,type:\"scatter\",symbol:\"path://M0,-1 L0.866,-0.5 L0.866,0.5 L0,1 L-0.866,0.5 L-0.866,-0.5 Z\",symbolSize:size,\n itemStyle:{color:colors[state]||\"#ef4444\",borderColor:\"#cbd5e1\",borderWidth:1},\n emphasis:{scale:1.15,itemStyle:{borderWidth:3}},\n data:pods.flatMap((p,i)=>p.state===state?[{value:[i%cols+(Math.floor(i/cols)%2)*0.5,Math.floor(i/cols)],pod:p}]:[])}))\n};"
+        "getOption": "\nconst rows = (ref) => context.panel.data.series.filter(s => s.refId === ref).flatMap(s => {\n  const sample = s.fields.find(field => field.name === \"Value\")\n    ?? s.fields.find(field => field.type === \"number\" || field.name.startsWith(\"Value #\"));\n  const length = s.fields[0]?.values.length || 0;\n  return Array.from({length}, (_, i) => ({\n    ...Object.fromEntries(s.fields.map(field => [field.name, field.values[i]])),\n    sample: sample?.values[i],\n  }));\n});\nconst key = r => r.namespace + \"/\" + r.pod;\nconst index = ref => new Map(rows(ref).map(r => [key(r), r]));\nconst phase=index(\"phase\"), ready=index(\"ready\"), restarts=index(\"restarts\"), owner=index(\"owner\"), waiting=index(\"waiting\");\nconst colors={Running:\"#3274ed\",Pending:\"#ffab00\",Succeeded:\"#92999f\",Failed:\"#ef4444\",Unknown:\"#a855f7\",NotReady:\"#f97316\",CrashLoopBackOff:\"#dc2626\",ImagePullBackOff:\"#dc2626\",ErrImagePull:\"#dc2626\"};\nconst podsByNode = new Map();\nconst pods = rows(\"info\").map(row => {\n  const podKey = key(row);\n  const podPhase = phase.get(podKey)?.phase || \"Unknown\";\n  const sample = ready.get(podKey)?.sample;\n  const podReady = sample === \"1\" || sample === \"0\" ? Number(sample) : sample;\n  let state = podPhase;\n  if (podPhase === \"Running\") {\n    state = \"Unknown\";\n    if (podReady === 0) state = \"NotReady\";\n    if (podReady === 1) state = \"Running\";\n  }\n  return {\n    ...row,\n    phase: podPhase,\n    state: waiting.get(podKey)?.reason || state,\n    ready: podReady,\n    restarts: restarts.get(podKey)?.sample,\n    owner: owner.get(podKey),\n  };\n}).sort((a, b) => a.namespace.localeCompare(b.namespace) || a.pod.localeCompare(b.pod));\n\nif (pods.length === 0) {\n  return {\n    title: {text: \"Pod 데이터 없음 — 필터 또는 수집 상태 확인\", left: \"center\", top: \"middle\", textStyle: {fontSize: 14, color: \"#9ca3af\"}},\n    graphic: [],\n    series: [],\n  };\n}\n\nfor (const pod of pods) {\n  const node = pod.node || \"\";\n  if (!podsByNode.has(node)) podsByNode.set(node, []);\n  podsByNode.get(node).push(pod);\n}\nconst nodes = [...podsByNode.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b));\nif (podsByNode.has(\"\")) nodes.push(\"\");\n\nconst left = 12;\nconst top = 36;\nconst width = Math.max(1, context.panel.chart.getWidth() - 2 * left);\nconst height = Math.max(1, context.panel.chart.getHeight() - top - 8);\nconst gap = Math.min(12, height / (3 * nodes.length));\nconst padding = Math.min(10, width / 8);\nconst innerWidth = width - 2 * padding;\nconst podSpacing = Math.min(22, innerWidth);\nconst podColumns = Math.max(1, Math.floor(innerWidth / podSpacing));\nconst availableHeight = height - (nodes.length - 1) * gap;\nconst headerHeight = Math.min(24, availableHeight / (2 * nodes.length));\nconst availablePodHeight = availableHeight - headerHeight * nodes.length;\nconst preferredRows = Math.max(1, Math.min(3, Math.floor(availablePodHeight / (18 * nodes.length))));\nconst cards = nodes.map(node => {\n  const nodePods = podsByNode.get(node);\n  const podRows = Math.min(nodePods.length, Math.max(preferredRows, Math.ceil(nodePods.length / podColumns)));\n  return {node, pods: nodePods, podRows};\n});\nconst totalRows = cards.reduce((sum, card) => sum + card.podRows, 0);\nconst podRowHeight = Math.min(21, availablePodHeight / totalRows);\nconst size = Math.min(16, podSpacing * 0.8, podRowHeight * 0.8);\nconst graphic = [];\nconst pointsByState = new Map();\nlet offset = 0;\nfor (const card of cards) {\n  const count = card.pods.length;\n  const cardHeight = headerHeight + card.podRows * podRowHeight;\n  graphic.push({\n    type: \"rect\",\n    z: 0,\n    silent: true,\n    shape: {x: left, y: top + offset, width, height: cardHeight, r: 5},\n    style: {fill: \"rgba(128, 128, 128, 0.10)\", stroke: \"rgba(128, 128, 128, 0.65)\", lineWidth: 1},\n  }, {\n    type: \"text\",\n    left: left + padding,\n    top: top + offset + Math.min(5, headerHeight / 4),\n    silent: true,\n    style: {\n      text: (card.node || \"미배치\") + \" · \" + count + (count === 1 ? \" Pod\" : \" Pods\"),\n      fill: \"#9ca3af\",\n      fontSize: Math.min(12, headerHeight * 0.7),\n      width: innerWidth,\n      overflow: \"truncate\",\n    },\n  });\n  card.pods.forEach((pod, i) => {\n    const column = Math.floor(i / card.podRows);\n    const row = i % card.podRows;\n    const podX = padding + (column + 0.5) * podSpacing;\n    const podY = offset + headerHeight + (row + 0.5) * podRowHeight;\n    if (!pointsByState.has(pod.state)) pointsByState.set(pod.state, []);\n    pointsByState.get(pod.state).push({value: [podX, podY], pod});\n  });\n  offset += cardHeight + gap;\n}\n\nreturn {\n animation: false,\n legend: {type: \"scroll\", top: 4, data: [...pointsByState.keys()], textStyle: {color: \"#9ca3af\"}},\n graphic,\n grid: {top, left, width, height},\n xAxis: {show: false, min: 0, max: width},\n yAxis: {show: false, inverse: true, min: 0, max: height},\n tooltip:{trigger:\"item\",renderMode:\"richText\",confine:true,formatter:p=>{\n  const r=p.data.pod;\n  return [r.pod,\"Namespace: \"+r.namespace,\"Node: \"+(r.node||\"미배치\"),\"Pod IP: \"+(r.pod_ip||\"—\"),\"Phase: \"+r.phase,\"상태: \"+r.state,\"Ready: \"+(r.ready===1?\"Yes\":r.ready===0?\"No\":\"수집 없음\"),\"재시작: \"+(r.restarts??\"수집 없음\"),\"Owner: \"+(r.owner ? r.owner.owner_kind+\"/\"+r.owner.owner_name:\"—\")].join(\"\\n\");\n }},\n series:[...pointsByState].map(([state, data])=>({name:state,type:\"scatter\",symbol:\"path://M0,-1 L0.866,-0.5 L0.866,0.5 L0,1 L-0.866,0.5 L-0.866,-0.5 Z\",symbolSize:size,\n itemStyle:{color:colors[state]||\"#ef4444\",borderColor:\"#cbd5e1\",borderWidth:1},\n emphasis:{scale:1.15,itemStyle:{borderWidth:3}},\n data}))\n};"
       },
       "targets": [
         {
@@ -893,78 +893,20 @@
       }
     },
     {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 29
-      },
-      "id": 8,
-      "panels": [],
-      "title": "Node and Service Topology",
-      "type": "row"
-    },
-    {
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-v2"
       },
-      "description": "Selected Kubernetes nodes and their scheduled Pods. Pod labels show the current phase; use namespace and node variables to limit the graph.",
+      "description": "최근 5분간 Tempo에서 실패가 관측된 연결은 빨간 실선으로 표시합니다. 회색 실선은 트레이스로 관측한 호출, 점선은 트레이스가 관측되지 않은 배포 설정상 의존성입니다.",
       "fieldConfig": {
         "defaults": {},
         "overrides": []
       },
       "gridPos": {
-        "h": 14,
-        "w": 16,
-        "x": 0,
-        "y": 30
-      },
-      "id": 9,
-      "options": {},
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-v2"
-          },
-          "editorMode": "code",
-          "expr": "label_replace(label_replace(label_replace(label_join(max by (namespace, pod, node, phase) (kube_pod_info{namespace=~\"$topology_namespace\",node=~\"$topology_node\"} * on (namespace, pod) group_left(phase) (kube_pod_status_phase{namespace=~\"$topology_namespace\"} == 1)), \"id\", \"/\", \"namespace\", \"pod\"), \"title\", \"$1\", \"pod\", \"(.*)\"), \"subtitle\", \"namespace: $1\", \"namespace\", \"(.*)\"), \"mainstat\", \"$1\", \"phase\", \"(.*)\") or label_replace(label_replace(label_replace(label_replace(max by (node, status) (kube_node_status_condition{condition=\"Ready\",status=~\"true|false\"} == 1), \"id\", \"node:$1\", \"node\", \"(.*)\"), \"title\", \"$1\", \"node\", \"(.*)\"), \"subtitle\", \"Node / Ready condition\", \"condition\", \"(.*)\"), \"mainstat\", \"$1\", \"status\", \"(.*)\")",
-          "format": "table",
-          "instant": true,
-          "refId": "nodes"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-v2"
-          },
-          "editorMode": "code",
-          "expr": "label_join(label_join(label_replace(max by (namespace, pod, node, phase) (kube_pod_info{namespace=~\"$topology_namespace\",node=~\"$topology_node\"} * on (namespace, pod) group_left(phase) (kube_pod_status_phase{namespace=~\"$topology_namespace\"} == 1)), \"source\", \"node:$1\", \"node\", \"(.*)\"), \"target\", \"/\", \"namespace\", \"pod\"), \"id\", \"->\", \"source\", \"target\")",
-          "format": "table",
-          "instant": true,
-          "refId": "edges"
-        }
-      ],
-      "title": "Node to Pod Placement",
-      "type": "nodeGraph"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-v2"
-      },
-      "description": "Service-to-service requests observed in sampled OpenTelemetry traces during the last five minutes. This is an application dependency view, not a packet-level network map.",
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 14,
-        "w": 8,
-        "x": 16,
-        "y": 30
+        "h": 16,
+        "w": 14,
+        "x": 10,
+        "y": 10
       },
       "id": 19,
       "options": {},
@@ -975,13 +917,13 @@
             "uid": "prometheus-v2"
           },
           "editorMode": "code",
-          "expr": "label_join(label_join(label_join(sum(rate(traces_service_graph_request_total[5m])) by (client, server) > 0, \"source\", \"\", \"client\"), \"target\", \"\", \"server\"), \"id\", \"->\", \"client\", \"server\")",
+          "expr": "label_join(\n  label_replace(label_replace(label_join(label_join(sum by (client, server) (increase(traces_service_graph_request_failed_total[5m])) > 0, \"source\", \"\", \"client\"), \"target\", \"\", \"server\"), \"mainstat\", \"최근 5분 오류 관측\", \"__name__\", \"^$\"), \"color\", \"#e02f44\", \"__name__\", \"^$\")\n  or on (source, target)\n  label_replace(label_join(label_join(sum by (client, server) (rate(traces_service_graph_request_total[5m])) > 0, \"source\", \"\", \"client\"), \"target\", \"\", \"server\"), \"mainstat\", \"최근 트레이스\", \"__name__\", \"^$\")\n  or on (source, target)\n  label_replace(\n    label_replace(\n    label_replace(label_replace(vector(0), \"source\", \"cosmos-core\", \"__name__\", \"^$\"), \"target\", \"cosmos-ai-llm\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-core\", \"__name__\", \"^$\"), \"target\", \"cosmos-judge-api\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-llm\", \"__name__\", \"^$\"), \"target\", \"cosmos-core\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-make-problem\", \"__name__\", \"^$\"), \"target\", \"cosmos-core\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-problem-batch\", \"__name__\", \"^$\"), \"target\", \"cosmos-core\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-llm\", \"__name__\", \"^$\"), \"target\", \"cosmos-judge-api\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-make-problem\", \"__name__\", \"^$\"), \"target\", \"cosmos-judge-api\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-ai-problem-batch\", \"__name__\", \"^$\"), \"target\", \"cosmos-judge-api\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-judge-api\", \"__name__\", \"^$\"), \"target\", \"judge-redis-queue\", \"__name__\", \"^$\")\n    or label_replace(label_replace(vector(0), \"source\", \"cosmos-judge-worker\", \"__name__\", \"^$\"), \"target\", \"judge-redis-queue\", \"__name__\", \"^$\"),\n      \"strokeDasharray\", \"5 4\", \"__name__\", \"^$\"\n    ),\n    \"mainstat\", \"배포 설정\", \"__name__\", \"^$\"\n  ),\n  \"id\", \"->\", \"source\", \"target\"\n)",
           "format": "table",
           "instant": true,
           "refId": "edges"
         }
       ],
-      "title": "Service Communication Flow (Traced)",
+      "title": "Service Communication Flow",
       "type": "nodeGraph"
     },
     {
@@ -990,7 +932,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 26
       },
       "id": 10,
       "panels": [],
@@ -1014,7 +956,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 45
+        "y": 27
       },
       "id": 11,
       "options": {
@@ -1053,7 +995,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 45
+        "y": 27
       },
       "id": 12,
       "options": {
@@ -1092,7 +1034,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 45
+        "y": 27
       },
       "id": 13,
       "options": {
@@ -1129,7 +1071,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 53
+        "y": 35
       },
       "id": 14,
       "options": {
@@ -1171,7 +1113,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 53
+        "y": 35
       },
       "id": 15,
       "options": {
@@ -1204,7 +1146,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 43
       },
       "id": 20,
       "panels": [],
@@ -1226,7 +1168,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 62
+        "y": 44
       },
       "id": 21,
       "options": {
@@ -1263,7 +1205,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 62
+        "y": 44
       },
       "id": 22,
       "options": {
@@ -1300,7 +1242,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 62
+        "y": 44
       },
       "id": 23,
       "options": {
@@ -1337,7 +1279,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 70
+        "y": 52
       },
       "id": 24,
       "options": {
@@ -1374,7 +1316,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 70
+        "y": 52
       },
       "id": 25,
       "options": {
@@ -1411,7 +1353,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 70
+        "y": 52
       },
       "id": 26,
       "options": {
@@ -1444,7 +1386,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 78
+        "y": 60
       },
       "id": 30,
       "panels": [],
@@ -1466,7 +1408,7 @@
         "h": 7,
         "w": 5,
         "x": 0,
-        "y": 79
+        "y": 61
       },
       "id": 31,
       "options": {
@@ -1503,7 +1445,7 @@
         "h": 7,
         "w": 5,
         "x": 5,
-        "y": 79
+        "y": 61
       },
       "id": 32,
       "options": {
@@ -1540,7 +1482,7 @@
         "h": 7,
         "w": 4,
         "x": 10,
-        "y": 79
+        "y": 61
       },
       "id": 33,
       "options": {
@@ -1577,7 +1519,7 @@
         "h": 7,
         "w": 5,
         "x": 14,
-        "y": 79
+        "y": 61
       },
       "id": 34,
       "options": {
@@ -1624,7 +1566,7 @@
         "h": 7,
         "w": 5,
         "x": 19,
-        "y": 79
+        "y": 61
       },
       "id": 35,
       "options": {
@@ -1652,7 +1594,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 86
+        "y": 68
       },
       "id": 40,
       "panels": [],
@@ -1694,7 +1636,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 87
+        "y": 69
       },
       "id": 41,
       "options": {
@@ -1741,7 +1683,7 @@
         "h": 8,
         "w": 9,
         "x": 6,
-        "y": 87
+        "y": 69
       },
       "id": 42,
       "options": {
@@ -1783,7 +1725,7 @@
         "h": 8,
         "w": 9,
         "x": 15,
-        "y": 87
+        "y": 69
       },
       "id": 43,
       "options": {
@@ -1819,7 +1761,7 @@
         "h": 12,
         "w": 24,
         "x": 0,
-        "y": 95
+        "y": 77
       },
       "id": 44,
       "options": {

@@ -1,7 +1,15 @@
 # chart: oci://docker.io/envoyproxy/gateway-helm 1.9.3
 deployment:
+  replicas: 2
   pod:
     nodeSelector: { workload-class: system }
     tolerations:
       - key: CriticalAddonsOnly
         operator: Exists
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor
+        labelSelector:
+          matchLabels: { app.kubernetes.io/name: gateway-helm, app.kubernetes.io/instance: envoy-gateway }

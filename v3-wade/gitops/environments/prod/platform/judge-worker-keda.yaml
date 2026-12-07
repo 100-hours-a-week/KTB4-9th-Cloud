@@ -18,12 +18,12 @@ metadata:
 spec:
   scaleTargetRef:
     name: cosmos-judge-worker
-  minReplicaCount: 1
-  maxReplicaCount: 1
+  minReplicaCount: 2
+  maxReplicaCount: 2
   pollingInterval: 10
   fallback:
     failureThreshold: 3
-    replicas: 1
+    replicas: 2
   advanced:
     horizontalPodAutoscalerConfig:
       behavior:

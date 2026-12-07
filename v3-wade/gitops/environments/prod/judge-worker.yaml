@@ -3,12 +3,29 @@ component: judge
 image: 352635536602.dkr.ecr.ap-northeast-2.amazonaws.com/cosmos-judge-worker@sha256:84c7632c8e3d0911a64d1a5114cf0126b0f96e12700c9a2781dc832f7e0e5320
 serviceAccount: judge-worker-sa
 replicas: null # KEDA가 관리
+spreadReplicas: true
 port: 0
 service: { enabled: false }
 privileged: true
 nodeSelector: { workload-class: judge }
 tolerations: [{ key: workload, value: judge, effect: NoSchedule }]
-command: ["sh", "-c", 'for f in /mnt/secrets/[A-Z]*; do export "$(basename "$f")=$(cat "$f")"; done; exec ./scripts/workers']
+command:
+  - sh
+  - -ec
+  - |
+    for f in /mnt/secrets/[A-Z]*; do
+      value="$(cat "$f")"
+      export "$(basename "$f")=$value"
+    done
+    unset value
+
+    # Judge0 needs /api/environment, but tee must not send its contents to stdout.
+    if ! grep -Fxq 'export | sudo tee /api/environment' ./scripts/workers; then
+      echo 'Unexpected Judge0 worker script; review environment logging before startup.' >&2
+      exit 1
+    fi
+    worker_script="$(sed 's@^export | sudo tee /api/environment$@export | sudo tee /api/environment >/dev/null@' ./scripts/workers)"
+    exec bash -c "$worker_script" ./scripts/workers
 terminationGracePeriodSeconds: 120
 env:
   REDIS_HOST: judge-redis-queue
