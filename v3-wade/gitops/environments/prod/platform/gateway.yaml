@@ -15,13 +15,25 @@ spec:
     type: Kubernetes
     kubernetes:
       envoyDeployment:
-        replicas: 1
+        replicas: 2
         container:
           resources:
             requests: { cpu: 250m, memory: 256Mi }
             limits: { cpu: "1", memory: 512Mi }
         pod:
           nodeSelector: { workload-class: application }
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: DoNotSchedule
+              nodeTaintsPolicy: Honor
+              labelSelector:
+                matchLabels: { app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy }
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels: { app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy }
       envoyService:
         type: LoadBalancer
         loadBalancerClass: service.k8s.aws/nlb

@@ -41,7 +41,7 @@ for uid in prometheus-v2 loki-v2 tempo-wade; do
 done
 
 for panel in \
-  'Total Nodes' 'Node to Pod Placement' 'Service Communication Flow (Traced)' \
+  'Total Nodes' 'Pod Status Honeycomb' 'Service Communication Flow' \
   'Node CPU Utilization' 'Top Pod Memory' 'Monitoring Targets Up' \
   'Warning Events (1h)' 'Events by Reason' 'Events by Namespace' 'Recent Kubernetes Events' \
   'Total Request Rate' 'Service Error Rate' 'Gateway 5xx Ratio' 'Application Logs' \
@@ -77,12 +77,26 @@ if ! jq -e '
   .[] | select(.uid == "wade-cluster-platform") |
   ([.templating.list[].name] | index("topology_namespace") != null) and
   ([.templating.list[].name] | index("topology_node") != null) and
-  ([.panels[] | select(.title == "Node to Pod Placement" and .type == "nodeGraph")] | length == 1) and
-  ([.panels[] | select(.title == "Service Communication Flow (Traced)" and .type == "nodeGraph")] | length == 1) and
-  ([.panels[] | select(.title == "Node to Pod Placement") | .targets[].refId] | index("nodes") != null) and
-  ([.panels[] | select(.title == "Node to Pod Placement") | .targets[].refId] | index("edges") != null)
+  ([.panels[] | select(.title == "Node to Pod Placement")] | length == 0) and
+  (
+    (.panels[] | select(.title == "Pod Status Honeycomb")) as $pods |
+    (.panels[] | select(.title == "Service Communication Flow" and .type == "nodeGraph")) as $flow |
+    $pods.gridPos.y == $flow.gridPos.y and
+    $pods.gridPos.h == $flow.gridPos.h and
+    ($pods.gridPos.x + $pods.gridPos.w) == $flow.gridPos.x and
+    any($flow.targets[]; .refId == "edges" and (
+      .expr | contains("traces_service_graph_request_total") and
+      contains("traces_service_graph_request_failed_total") and
+      contains("최근 5분 오류 관측") and
+      contains("strokeDasharray") and
+      contains("cosmos-ai-llm") and
+      contains("cosmos-judge-api") and
+      contains("cosmos-judge-worker") and
+      contains("judge-redis-queue")
+    ))
+  )
 ' <<<"$all_json" >/dev/null; then
-  fail "cluster dashboard must include filtered node/pod and traced service topology graphs"
+  fail "cluster dashboard must show filtered Pods beside the traced and configured service flow"
 fi
 
 if ! jq -e '

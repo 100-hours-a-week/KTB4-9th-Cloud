@@ -36,6 +36,9 @@ assert_node_group_sizes system-ng 1 1 2
 assert_node_group_sizes application-ng 1 1 2
 assert_node_group_sizes stateful-ng 1 1 1
 assert_node_group_sizes judge-base-ng 1 1 1
+assert_node_group_sizes system-ng-c 1 1 1
+assert_node_group_sizes application-ng-c 1 1 1
+assert_node_group_sizes judge-base-ng-c 1 1 1
 
 DATA_TF="${ROOT_DIR}/modules/data/main.tf"
 assert_contains "$DATA_TF" 'instance_class              = "db.t4g.micro"' 'RDS 테스트 인스턴스 클래스'
@@ -63,11 +66,15 @@ judge-redis.yaml|requests: { cpu: 50m, memory: 128Mi }
 REQUESTS
 
 for app in auth core battle judge-api ai-llm; do
-  assert_contains "${ROOT_DIR}/gitops/environments/prod/${app}.yaml" 'hpa: { enabled: true, min: 1, max: 1, cpu: 70 }' "${app} HPA 최대 1"
+  assert_contains "${ROOT_DIR}/gitops/environments/prod/${app}.yaml" 'hpa: { enabled: true, min: 2, max: 2, cpu: 70 }' "${app} HPA 2개 고정"
 done
 
-assert_contains "${ROOT_DIR}/gitops/environments/prod/platform/gateway.yaml" 'replicas: 1' 'Envoy Gateway replica 1'
-assert_contains "${ROOT_DIR}/gitops/environments/prod/platform/judge-worker-keda.yaml" 'maxReplicaCount: 1' 'Judge Worker KEDA 최대 1'
+assert_contains "${ROOT_DIR}/gitops/environments/prod/mlflow.yaml" 'replicas: 2' 'MLflow replica 2'
+assert_contains "${ROOT_DIR}/gitops/environments/prod/platform/gateway.yaml" 'replicas: 2' 'Envoy Gateway replica 2'
+JUDGE_KEDA="${ROOT_DIR}/gitops/environments/prod/platform/judge-worker-keda.yaml"
+assert_contains "$JUDGE_KEDA" 'minReplicaCount: 2' 'Judge Worker KEDA 최소 2'
+assert_contains "$JUDGE_KEDA" 'maxReplicaCount: 2' 'Judge Worker KEDA 최대 2'
+assert_contains "$JUDGE_KEDA" '    replicas: 2' 'Judge Worker KEDA 폴백 2'
 assert_contains "${ROOT_DIR}/helm/addons-values/monitoring/kube-prometheus-stack.yaml" 'requests: { cpu: 250m, memory: 1Gi }' 'Prometheus requests'
 assert_contains "${ROOT_DIR}/helm/addons-values/monitoring/loki.yaml" 'requests: { cpu: 100m, memory: 256Mi }' 'Loki requests'
 assert_contains "${ROOT_DIR}/helm/addons-values/monitoring/tempo.yaml" 'requests: { cpu: 250m, memory: 768Mi }' 'Tempo requests'

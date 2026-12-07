@@ -9,6 +9,13 @@ nodeSelector: { workload-class: system }
 tolerations:
   - key: CriticalAddonsOnly
     operator: Exists
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+    nodeTaintsPolicy: Honor
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: aws-load-balancer-controller }
 resources:
   requests: { cpu: 100m, memory: 128Mi }
   limits: { cpu: 300m, memory: 256Mi }

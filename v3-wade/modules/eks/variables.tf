@@ -13,12 +13,12 @@ variable "vpc_id" {
 }
 
 variable "private_route_table_ids" {
-  description = "v2 Shared의 Private Route Table. 키는 AZ 접미사(a, c)"
+  description = "AZ별 프라이빗 라우트 테이블. 키는 AZ 접미사(a, c)"
   type        = map(string)
 }
 
 variable "subnets" {
-  description = "EKS 전용 Private 서브넷. 노드는 a에만 배치하고 c는 컨트롤 플레인의 2개 AZ 요건용"
+  description = "AZ별 EKS 전용 프라이빗 서브넷"
   type = map(object({
     availability_zone = string
     cidr_block        = string
@@ -46,6 +46,7 @@ variable "log_retention_days" {
 variable "node_groups" {
   type = map(object({
     instance_types = list(string)
+    subnet_key     = optional(string, "a")
     min_size       = number
     desired_size   = number
     max_size       = number
@@ -88,6 +89,33 @@ variable "node_groups" {
       max_size       = 2
       labels         = { "workload-class" = "application" }
       taints         = []
+    }
+    system-ng-c = {
+      instance_types = ["t3.large", "t3a.large"]
+      subnet_key     = "c"
+      min_size       = 1
+      desired_size   = 1
+      max_size       = 1
+      labels         = { "workload-class" = "system" }
+      taints         = [{ key = "CriticalAddonsOnly", value = "true", effect = "NO_SCHEDULE" }]
+    }
+    application-ng-c = {
+      instance_types = ["t3.xlarge", "t3a.xlarge", "m5.xlarge"]
+      subnet_key     = "c"
+      min_size       = 1
+      desired_size   = 1
+      max_size       = 1
+      labels         = { "workload-class" = "application" }
+      taints         = []
+    }
+    judge-base-ng-c = {
+      instance_types = ["c7i.xlarge", "c6i.xlarge", "c5.xlarge"]
+      subnet_key     = "c"
+      min_size       = 1
+      desired_size   = 1
+      max_size       = 1
+      labels         = { "workload-class" = "judge" }
+      taints         = [{ key = "workload", value = "judge", effect = "NO_SCHEDULE" }]
     }
   }
 }

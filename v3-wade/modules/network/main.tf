@@ -50,7 +50,7 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# 비용을 줄이려고 NAT는 1개만 둔다.
+# 각 AZ의 프라이빗 서브넷은 같은 AZ의 NAT를 사용한다.
 resource "aws_eip" "nat" {
   domain = "vpc"
   tags   = { Name = "${var.name}-nat" }
@@ -72,12 +72,37 @@ resource "aws_route_table" "private" {
   tags = { Name = "${var.name}-private" }
 }
 
+resource "aws_eip" "nat_c" {
+  domain = "vpc"
+  tags   = { Name = "${var.name}-nat-c" }
+}
+
+resource "aws_nat_gateway" "c" {
+  allocation_id = aws_eip.nat_c.id
+  subnet_id     = aws_subnet.public["c"].id
+  tags          = { Name = "${var.name}-c" }
+  depends_on    = [aws_internet_gateway.main]
+}
+
+resource "aws_route_table" "private_c" {
+  vpc_id = aws_vpc.main.id
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.c.id
+  }
+  tags = { Name = "${var.name}-private-c" }
+}
+
+locals {
+  private_route_table_ids = { a = aws_route_table.private.id, c = aws_route_table.private_c.id }
+}
+
 resource "aws_route_table_association" "data" {
   for_each       = aws_subnet.data
   subnet_id      = each.value.id
-  route_table_id = aws_route_table.private.id
+  route_table_id = local.private_route_table_ids[each.key]
 }
 
 output "vpc_id" { value = aws_vpc.main.id }
 output "data_subnet_ids" { value = [for s in aws_subnet.data : s.id] }
-output "private_route_table_id" { value = aws_route_table.private.id }
+output "private_route_table_ids" { value = local.private_route_table_ids }
