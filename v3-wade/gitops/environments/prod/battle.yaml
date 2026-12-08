@@ -1,6 +1,6 @@
 name: cosmos-battle
 component: battle
-image: 352635536602.dkr.ecr.ap-northeast-2.amazonaws.com/cosmos-v2/spring:approved-c44dea3de98de56208ffd203c7cc9f900338fda9
+image: 352635536602.dkr.ecr.ap-northeast-2.amazonaws.com/cosmos-v2/spring:approved-34ce3a1cb3282d8524154f2fa93979b5cd69e90a
 serviceAccount: battle-sa
 service: { name: battle-service }
 extraPorts: [{ name: management, port: 9091 }]
