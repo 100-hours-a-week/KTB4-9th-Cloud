@@ -9,6 +9,8 @@ env:
   SPRING_PROFILES_ACTIVE: stage
   SPRING_CONFIG_IMPORT: optional:configtree:/mnt/secrets/
   SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "10"
+  APP_PROBLEM_CACHE_ENABLED: "true"
+  APP_PROBLEM_CACHE_CLUSTER_NODE: "cosmos-v3-wade-backend-lznzco.serverless.apn2.cache.amazonaws.com:6379"
   MANAGEMENT_SERVER_PORT: "9091"
   APP_REGION: ap-northeast-2
   APP_VERSION: v3
