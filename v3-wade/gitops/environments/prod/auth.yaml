@@ -1,6 +1,6 @@
 name: cosmos-auth
 component: auth
-image: 352635536602.dkr.ecr.ap-northeast-2.amazonaws.com/cosmos-v2/spring:approved-2bb0814f345743c05e0050a5d8f32a69b6db7b98
+image: 352635536602.dkr.ecr.ap-northeast-2.amazonaws.com/cosmos-v2/spring:approved-c44dea3de98de56208ffd203c7cc9f900338fda9
 serviceAccount: auth-sa
 service: { name: auth-service }
 extraPorts: [{ name: management, port: 9091 }]
